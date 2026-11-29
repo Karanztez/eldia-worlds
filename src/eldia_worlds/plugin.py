@@ -319,24 +319,62 @@ class WorldsPlugin(Plugin):
             player.game_mode = _GAMEMODE_MAP[world.gamemode]
 
         if not world.generated:
-            def _finalize_spawn() -> None:
+            def _finalize_spawn(attempt: int = 0) -> None:
                 dim = self._resolve_dimension(world.dimension)
                 if dim is None or not player.is_valid:
                     return
                 try:
                     if world.world_type in ("void", "flat"):
                         build_spawn_area(dim, world)
-                    else:
-                        world.spawn_y = resolve_safe_spawn_y(dim, world)
+                        world.generated = True
+                        self.registry.save()
+                        safe_loc = self._world_location(world)
+                        if safe_loc is not None:
+                            player.teleport(safe_loc)
+                        return
+
+                    safe_y, found_ground = resolve_safe_spawn_y(dim, world)
+                    if found_ground:
+                        world.spawn_y = safe_y
+                        world.generated = True
+                        self.registry.save()
+                        safe_loc = self._world_location(world)
+                        if safe_loc is not None:
+                            player.teleport(safe_loc)
+                        return
+
+                    if attempt < 11:
+                        # Keep player from falling into the void while chunks finish generating
+                        cur_y = float(getattr(player.location, "y", world.spawn_y))
+                        if cur_y < world.spawn_y - 3.0:
+                            hold_loc = self._world_location(world)
+                            if hold_loc is not None:
+                                player.teleport(hold_loc)
+                        self.server.scheduler.run_task(
+                            self,
+                            lambda a=attempt + 1: _finalize_spawn(a),
+                            delay=10,
+                        )
+                        return
+
+                    # Final fallback: build a safety platform so the player never falls into void
+                    build_spawn_area(dim, world)
                     world.generated = True
                     self.registry.save()
                     safe_loc = self._world_location(world)
                     if safe_loc is not None:
                         player.teleport(safe_loc)
                 except (OSError, RuntimeError, ValueError) as exc:
+                    if attempt < 11:
+                        self.server.scheduler.run_task(
+                            self,
+                            lambda a=attempt + 1: _finalize_spawn(a),
+                            delay=10,
+                        )
+                        return
                     self.logger.warning(f"Failed to build spawn for '{world.name}': {exc}")
 
-            self.server.scheduler.run_task(self, _finalize_spawn, delay=10)
+            self.server.scheduler.run_task(self, lambda: _finalize_spawn(0), delay=10)
 
         if world.name in self._active_loads:
             job = self._active_loads[world.name]

@@ -423,3 +423,57 @@ def test_world_load_creates_and_cleans_up_tickingarea(tmp_path: Path) -> None:
     assert any("tickingarea remove" in cmd for cmd in dispatched)
     assert "thailand" not in plugin._active_loads
     assert any("Pre-loaded 'thailand' (9/9 chunks ready)" in msg for msg in messages)
+
+
+def test_normal_world_retries_and_builds_safety_platform_on_void(tmp_path: Path) -> None:
+    registry = WorldRegistry(tmp_path / "worlds.json")
+    registry.load()
+    normal_world = registry.create("survival_two", world_type="normal", dimension="overworld")
+
+    plugin = _make_dummy_plugin(tmp_path, registry)
+    scheduled: list[object] = []
+    placed_blocks: list[tuple[int, int, int, str]] = []
+
+    def _make_block(x: int, y: int, z: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            type="minecraft:air",
+            set_type=lambda btype, apply_physics=False: placed_blocks.append((x, y, z, btype)),
+        )
+
+    dim = SimpleNamespace(
+        name="overworld",
+        get_highest_block_y_at=lambda _x, _z: -64,
+        get_block_at=_make_block,
+    )
+    plugin._resolve_dimension = lambda _key: dim
+    plugin._world_location = lambda w: SimpleNamespace(
+        dimension=dim,
+        x=w.spawn_x,
+        y=w.spawn_y,
+        z=w.spawn_z,
+    )
+    plugin.server = SimpleNamespace(
+        scheduler=SimpleNamespace(run_task=lambda _p, fn, delay=0: scheduled.append((fn, delay))),
+    )
+
+    tp_ys: list[float] = []
+    player = SimpleNamespace(
+        name="Lukas",
+        is_valid=True,
+        game_mode=None,
+        location=SimpleNamespace(x=0.5, y=50.0, z=0.5),
+        teleport=lambda loc: tp_ys.append(float(loc.y)) or True,
+        send_message=lambda _msg: None,
+    )
+
+    assert WorldsPlugin._teleport_player(plugin, player, normal_world) is True
+    assert normal_world.generated is False
+
+    # Run all 12 retry ticks while chunks stay empty (-64) -> holds player & builds fallback platform
+    while scheduled:
+        fn, _delay = scheduled.pop(0)
+        fn()
+
+    assert normal_world.generated is True
+    assert any(btype == "minecraft:grass_block" for _, _, _, btype in placed_blocks)
+    assert tp_ys[-1] == normal_world.spawn_y

@@ -242,7 +242,7 @@ class WorldRegistry:
             spawn_z=float(center_z) + 0.5,
             border_radius=border_radius,
             gamemode=gamemode,
-            generated=(world_type in ("normal", "imported") and not use_custom_dimension),
+            generated=(world_type == "imported" and not use_custom_dimension),
             builtin=False,
             custom_dimension=use_custom_dimension,
             import_source=import_source,

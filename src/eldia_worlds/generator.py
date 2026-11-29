@@ -112,18 +112,29 @@ def build_spawn_area(dimension: Dimension, world: VirtualWorld) -> None:
                 _set_block(dimension, cx + dx, cy - 2, cz + dz, "minecraft:dirt")
                 _set_block(dimension, cx + dx, cy - 3, cz + dz, "minecraft:dirt")
                 _set_block(dimension, cx + dx, cy - 4, cz + dz, "minecraft:bedrock")
+    elif world.world_type == "normal":
+        # Safety fallback platform when a normal world has no solid terrain at spawn.
+        for dx in range(-3, 4):
+            for dz in range(-3, 4):
+                for dy in range(4):
+                    _set_block(dimension, cx + dx, cy + dy, cz + dz, "minecraft:air")
+                mat = "minecraft:stone_bricks" if (abs(dx) == 3 or abs(dz) == 3) else "minecraft:grass_block"
+                _set_block(dimension, cx + dx, cy - 1, cz + dz, mat)
 
 
-def resolve_safe_spawn_y(dimension: Dimension, world: VirtualWorld) -> float:
-    """Find a safe Y coordinate for normal worlds once chunks around spawn are loaded."""
+def resolve_safe_spawn_y(dimension: Dimension, world: VirtualWorld) -> tuple[float, bool]:
+    """Find a safe Y coordinate for normal worlds once chunks around spawn are loaded.
+
+    Returns `(y, found_ground)`.
+    """
     if world.world_type != "normal" or world.builtin:
-        return world.spawn_y
+        return world.spawn_y, True
     cx = int(world.spawn_x // 1)
     cz = int(world.spawn_z // 1)
     top_y = dimension.get_highest_block_y_at(cx, cz)
     if top_y > -64:
-        return float(top_y + 1)
-    return world.spawn_y
+        return float(top_y + 1), True
+    return world.spawn_y, False
 
 
 def apply_imported_chunk(

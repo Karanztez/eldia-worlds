@@ -194,8 +194,8 @@ CustomDimensionResult DimensionHookManager::create_custom_dimension(
     BdsDimensionDefinition def{};
     def.min_y = -64;
     def.max_y = 384;
-    def.sea_level = 128;
-    def.has_weather = 0;
+    def.sea_level = (world_type == "normal") ? 63 : 128;
+    def.has_weather = (world_type == "normal") ? 1 : 0;
     if (world_type == "flat") {
         def.generator_type = 2;
     } else if (world_type == "normal") {
@@ -204,8 +204,13 @@ CustomDimensionResult DimensionHookManager::create_custom_dimension(
         def.generator_type = 5;  // VoidGenerator
     }
     def.dimension_id = 3;
-    def.biome_sso[0] = 0x1e;  // libc++ short string length 15 << 1
-    std::memcpy(&def.biome_sso[1], "minecraft:ocean", 16);
+    if (world_type == "normal") {
+        def.biome_sso[0] = 0x20;  // libc++ short string length 16 << 1
+        std::memcpy(&def.biome_sso[1], "minecraft:plains", 17);
+    } else {
+        def.biome_sso[0] = 0x1e;  // libc++ short string length 15 << 1
+        std::memcpy(&def.biome_sso[1], "minecraft:ocean", 16);
+    }
 
     const std::uint64_t opt_res = register_fn(dm, name_str.c_str(), name_str.size(), &def);
     const bool has_value = (opt_res >> 32) != 0;
